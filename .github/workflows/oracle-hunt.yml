@@ -1,0 +1,65 @@
+name: Oracle server hunt
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+  actions: write
+
+concurrency:
+  group: oracle-hunt
+  cancel-in-progress: false
+
+jobs:
+  launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OCI CLI
+        run: pip install --quiet oci-cli
+
+      - name: Configure OCI
+        env:
+          OCI_USER: ${{ secrets.OCI_USER_OCID }}
+          OCI_TENANCY: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+        run: |
+          mkdir -p ~/.oci
+          printf '%s\n' "$OCI_KEY" > ~/.oci/key.pem
+          chmod 600 ~/.oci/key.pem
+          {
+            echo "[DEFAULT]"
+            echo "user=$OCI_USER"
+            echo "fingerprint=$OCI_FINGERPRINT"
+            echo "tenancy=$OCI_TENANCY"
+            echo "region=af-johannesburg-1"
+            echo "key_file=$HOME/.oci/key.pem"
+          } > ~/.oci/config
+          chmod 600 ~/.oci/config
+
+      - name: Try to create the server
+        id: launch
+        env:
+          COMPARTMENT: ${{ secrets.OCI_TENANCY_OCID }}
+        run: bash scripts/launch.sh
+
+      - name: Announce and stop retrying
+        if: steps.launch.outputs.ip != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IP: ${{ steps.launch.outputs.ip }}
+          SIZE: ${{ steps.launch.outputs.size }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title "Oracle server ready at $IP" \
+            --body "web-server is running in Johannesburg ($SIZE, Ubuntu 24.04, 100 GB). SSH: ssh -i oracle_crotich ubuntu@$IP"
+          gh workflow disable oracle-hunt.yml --repo "$GITHUB_REPOSITORY"
