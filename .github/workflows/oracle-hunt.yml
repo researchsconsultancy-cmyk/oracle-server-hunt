@@ -2,7 +2,7 @@ name: Oracle server hunt
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -17,9 +17,11 @@ concurrency:
 jobs:
   launch:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 340
     env:
       OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
+      ATTEMPTS: "50"
+      PAUSE_SECONDS: "300"
     steps:
       - uses: actions/checkout@v4
 
@@ -50,7 +52,15 @@ jobs:
         id: launch
         env:
           COMPARTMENT: ${{ secrets.OCI_TENANCY_OCID }}
-        run: bash scripts/launch.sh
+        run: |
+          for attempt in $(seq 1 "$ATTEMPTS"); do
+            echo "Attempt $attempt of $ATTEMPTS at $(date -u +%H:%M) UTC"
+            bash scripts/launch.sh
+            if grep -qE '^(ip|exists)=' "$GITHUB_OUTPUT"; then
+              exit 0
+            fi
+            sleep "$PAUSE_SECONDS"
+          done
 
       - name: Announce and stop retrying
         if: steps.launch.outputs.ip != ''
@@ -62,4 +72,10 @@ jobs:
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title "Oracle server ready at $IP" \
             --body "web-server is running in Johannesburg ($SIZE, Ubuntu 24.04, 100 GB). SSH: ssh -i oracle_crotich ubuntu@$IP"
-          gh workflow disable oracle-hunt.yml --repo "$GITHUB_REPOSITORY"
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/oracle-hunt.yml/disable"
+
+      - name: Start the next round
+        if: steps.launch.outputs.ip == '' && steps.launch.outputs.exists == '' && success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/oracle-hunt.yml/dispatches" -f ref=main

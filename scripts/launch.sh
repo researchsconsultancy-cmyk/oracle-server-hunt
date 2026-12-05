@@ -22,6 +22,7 @@ existing=$(first oci compute instance list -c "$COMPARTMENT" --display-name "$NA
   --query 'data[?"lifecycle-state"!=`TERMINATED`] | [0].id' --raw-output)
 if [[ -n "$existing" ]]; then
   echo "Instance $NAME already exists: $existing"
+  echo "exists=$existing" >>"${GITHUB_OUTPUT:-/dev/null}"
   exit 0
 fi
 
