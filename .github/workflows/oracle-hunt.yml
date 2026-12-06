@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 340
     env:
       OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: "True"
-      ATTEMPTS: "50"
+      RUN_MINUTES: "300"
       PAUSE_SECONDS: "300"
     steps:
       - uses: actions/checkout@v4
@@ -53,8 +53,11 @@ jobs:
         env:
           COMPARTMENT: ${{ secrets.OCI_TENANCY_OCID }}
         run: |
-          for attempt in $(seq 1 "$ATTEMPTS"); do
-            echo "Attempt $attempt of $ATTEMPTS at $(date -u +%H:%M) UTC"
+          deadline=$((SECONDS + RUN_MINUTES * 60))
+          attempt=0
+          while (( SECONDS < deadline )); do
+            attempt=$((attempt + 1))
+            echo "Attempt $attempt at $(date -u +%H:%M) UTC"
             bash scripts/launch.sh
             if grep -qE '^(ip|exists)=' "$GITHUB_OUTPUT"; then
               exit 0
